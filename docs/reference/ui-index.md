@@ -17,6 +17,7 @@ The composable UI system builds factory dashboards and editor pages from a decla
 - **ui-scatter** — two-variable scatter plot.
 - **ui-bar_chart** — categorical bar chart, grouped or stacked.
 - **ui-line_chart** — time-series and trend line chart.
+- **ui-gantt_chart** — bounded, display-only schedule and sprint spans.
 - **ui-treemap** — proportional hierarchical treemap.
 - **ui-layout-primitives** — the horizontal (`layout_row`) and vertical (`layout_column`) layout containers.
 - **ui-card** — framed content panel with an optional header and footer.

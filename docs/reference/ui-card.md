@@ -120,4 +120,4 @@ No native data binding on the card itself. The card body is a region; children m
 - **Region axis inference** — see [Layout & responsive](ui-common.md) for full rules. A card body mixing `layout_row` + `layout_column` siblings is invalid (`no-mixed-axis`).
 - **flex goes on config** — use `config: { flex: N }` to fill space, never `style: { flex: ... }`.
 - **Padding is automatic** — the region applies `--spacing-panel` inset padding; do not wrap content in extra spacing layers.
-- **Scroll is automatic** — overflow: auto on multi-child body; `hidden` on single self-scrolling leaves (table, chart).
+- **Scroll is automatic** — the card body scrolls when it has multiple children or a single Markdown child without a height cap. Single self-scrolling leaves, such as a table or capped Markdown, manage their own scrolling.
