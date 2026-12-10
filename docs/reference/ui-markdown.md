@@ -12,7 +12,7 @@
 # Mode A — explicit data binding
 - component: markdown
   data: { collection: docs, state: published, latest: true }
-  config: { field: body, max_height: 400px }
+  config: { field: body }
 
 # Mode B — DataRef fallback
 - component: markdown
@@ -21,7 +21,7 @@
 
 **Config keys:**
 - `field` (required): dot-path to markdown field (e.g. `context_brief.tone_guidance`).
-- `max_height` (optional): CSS height limit.
+- `max_height` (optional): Set a CSS height limit for an independently scrolling Markdown panel. By default Markdown has no height cap; its parent controls scrolling.
 - `wiki_link` (optional): `{ param: <url-param-name> }` to enable `[[key]]` clicks.
 
 **Data & events:**

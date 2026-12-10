@@ -10,6 +10,8 @@ Sortable/paginated rows → `ui-table` · grid of editable cells addressed by (r
 
 ## Component catalog
 
+**ui-gantt_chart** — read-only timeline of dated items, including project plans and whole-sprint spans.
+
 **ui-table** — server-sorted/paginated collection view, per-column rendering, row actions, click-through detail. Row-and-column data at any volume. Not a single record (`ui-detail_list`) or free-form editing.
 
 **ui-kanban** — state-grouped drag/drop columns, one per declared state; drag writes new state. Manual state moves by a person. No guard rails — any card can move to any column; not for read-only state views.
