@@ -59,6 +59,6 @@ Swimlanes use the same bound rows as the bars. Each lane has a plain text headin
 
 Date-only values must be strict `YYYY-MM-DD` calendar dates. Their end date is inclusive, so a one-day item occupies that calendar day. Timestamps must be ISO-like values with seconds optional and an explicit `Z` or numeric UTC offset; they represent instants and their end is exclusive. Records without a valid date span appear by name and reason under the collapsed **records not shown** section below the timeline.
 
-Rows are capped at 500 rendered items; bound-data truncation and omitted rows are reported. The chart fits its container width, reduces tick density when space is limited, and grows with its rows. The time axis pins to the top edge of the containing scroll area, above the normal content inset. Cards, modals, tab panels, and the factory viewport can supply that scroll area. The chart has no internal scroll or pagination. Bars remain proportional to the full date range.
+Rows are capped at 500 rendered items; bound-data truncation and omitted rows are reported. The chart fits its container width, reduces tick density when space is limited, and grows with its rows. The time axis scrolls with the bars. The chart has no internal scroll or pagination. Bars remain proportional to the full date range.
 
 The component is display-only. `on_item_click` uses the standard detail action contract and receives the original row identity. It does not edit dates, schedule items, drag or resize bars, infer dependencies or progress, or create milestones.
