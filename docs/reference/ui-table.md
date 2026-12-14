@@ -222,6 +222,8 @@ A read-only table with no way to add a row is incomplete. Give the collection a 
 
 ## Gotchas
 
+- Column headers scroll with the rows. The table owns its scroll area and keeps headings aligned with their columns during horizontal scrolling.
+
 - Client-side sort is wrong here — always `sort_field`/`sort_dir`; `sortable: false` only for columns lacking a backing field.
 - A collection users are meant to create/edit/action, shipped as a display-only table with no create/edit path, is the gap — add one of the CRUD mechanisms above. (Genuinely read-only data as a plain table is fine and not a defect.)
 - `tagColor: primary` = status/disposition pills only, never free-form tag-lists.

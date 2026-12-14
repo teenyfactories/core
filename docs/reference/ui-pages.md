@@ -41,6 +41,6 @@ No config. Each page is one child node:
 - **No `config.pages:` array form.** `check_ui` rejects the retired config-array shape with a migration hint.
 - **Structure is enforced** — `check_ui` rejects a child that isn't a `page` node, a page without `id`, or zero pages.
 - **Ids must be unique** — each one is the `?page=` query value, so duplicates are rejected.
-- **A layout primitive as a page's only child fills the area** — a `layout_row`/`layout_column` stretches to the whole page; several leaf children stack vertically.
+- **A single child renders as the factory root** — it uses the same viewport and sizing rules as a factory without Pages. The factory viewport pads the content on every side. When Tabs is the only root, the strip sits flush and its panel supplies the padding instead. Nested Tabs keep their normal layout. The viewport scrolls when a root grows taller than the available space. Multiple children stack in a region that adds no second inset. Explicit `style` on `pages` applies to that region and keeps it present even for a single child.
 - **Selection persists in the URL** — `?page=<id>`, defaulting to the first page. A bookmark or reorder keeps landing on the same page.
 - **Factories without `pages` keep the normal sidebar tree** — only a factory that declares pages swaps in its page list.
