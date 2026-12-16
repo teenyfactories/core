@@ -78,6 +78,33 @@ on_item_click:           # TOP-LEVEL on the component — a SIBLING of `config:`
 | `on_item_click.detail_modal` | Legacy inline shape (below), still supported. |
 | `on_row_click` | **Deprecated** alias of `on_item_click` — still fires, `check_ui` warns. |
 
+## Conditional row and cell formatting
+
+Set `config.row_format` to a JSONata `$:` expression over `{ row, url }`. Set `config.columns[].cell_format` to a JSONata expression over `{ row, value, url }`, where `value` is the cell value after lookup or `columns[].value`, before display formatting.
+
+Both expressions return an object with `background_color` and/or `text_color` (CSS colours or theme colour variables), or `null` for no override. A valid cell format takes precedence over the entire row format for that cell. Null, missing, or unsupported formats fall through from cell to row to the default styling. Tag chips keep their own colours. Clickable formatted rows use a hover outline so the underlying colours stay visible; unformatted rows keep the default hover shading.
+
+Set `config.format_url_param` to expose one decoded query parameter as `url.<name>` to both formatting expressions. The value is `null` if the named parameter is absent. Changes from clicks, deep links and browser Back/Forward use the same URL state as `key_from_url`. Omit `format_url_param` for data-only formatting; `url` is then empty.
+
+```yaml
+component: table
+data: { collection: meeting }
+config:
+  key_field: _key
+  format_url_param: meeting
+  row_format: '$: row._key = url.meeting ? {"background_color": "color-mix(in srgb, var(--primary-500) 24%, var(--bg-primary))"} : (row.outcome = "Cancelled" ? {"background_color": "var(--bg-tertiary)"} : null)'
+  columns:
+    - field: title
+    - field: score
+      cell_format: '$: value >= 90 ? {"background_color": "#bbf7d0", "text_color": "#14532d"} : (value >= 60 ? {"background_color": "#fef3c7", "text_color": "#78350f"} : null)'
+on_item_click:
+  action: set_url_param
+  param: meeting
+  value: '$: data._key'
+```
+
+Bind the detail pane to the same collection with `key_from_url: meeting`.
+
 ## Data & events
 
 - **Sort — server-side only** (Table paginates; client-side sort would only reorder the loaded page). `sort_field`/`sort_dir` set default order, forwarded as query params (`ORDER BY` over all rows). Headers are clickable — click sorts by column, click again toggles `asc`⇄`desc`; active column shows ▲/▼. Meta-field map: `_updated_at`→`updated_at`, `_created_at`→`created_at`, `_state`→`state`, `_key`→`key`; else → `value->>'<field>'`. Omit → default `updated_at DESC`.
