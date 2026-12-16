@@ -7,9 +7,9 @@ api_key = tf.secrets('ANTHROPIC_API_KEY')           # → str | None
 api_key = tf.secrets('CLOSE_API_KEY', default='')   # never returns None
 ```
 
-`tf.secrets()` is a **read-only** client for the orchestrator's in-built secrets store. Walks scope chain (agent → factory → global) on the orchestrator side; falls back transparently to `os.getenv(KEY)` if the key isn't in the store. Same key name in both stores — no rename map.
+`tf.secrets()` reads the orchestrator's managed secrets and environment variables. By default it checks the agent's factory and then global configuration on the server, and can fall back to the container environment. Use the same key name in both places.
 
-Resolution rules (locked):
+Default resolution:
 
 | Orchestrator response | tf behaviour |
 |---|---|
@@ -18,7 +18,16 @@ Resolution rules (locked):
 | `503` (feature off — no master key) | falls through to env; latches for the rest of the process so subsequent calls skip the round-trip |
 | `5xx` / network / 2s timeout | `log_warn` once per (key, reason); falls through to env |
 
-Never raises. Agents stay running even if orchestrator is briefly unreachable. This **fail-open** posture (shared by the config cascade below) is the deliberate opposite of `tf.bucket_store` (see tf-volumes), whose file ops **fail loud** — they raise rather than silently falling back, because acting on the wrong file is worse than a visible error.
+Default lookups fail open so agents can continue when the orchestrator is briefly unreachable.
+
+Pass `scope='factory'` to read only a managed value in the running agent's factory, or `scope='global'` to read only a managed global value. This applies to both encrypted secrets and managed environment variables.
+
+```python
+api_key = tf.secrets('CLOSE_API_KEY', scope='factory')
+provider = tf.secrets('DEFAULT_LLM_PROVIDER', scope='global')
+```
+
+An exact-scope lookup raises `LookupError` if the value is missing, the server cannot be reached, or the server does not confirm the requested scope. It does not use another scope, registry defaults, environment variables, or the caller's `default`. It requires a supporting orchestrator and Python Core.
 
 There is no `tf.secrets.set` / `.rotate` / `.list`. Writes happen via the admin UI (Admin → Secrets card, or per-factory popup on the factory edit page). Agents are read-only.
 

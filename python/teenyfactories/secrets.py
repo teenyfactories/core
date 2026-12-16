@@ -11,7 +11,7 @@ single-factory mode trusts its private network and pins the factory scope.
 
 Read-only. No `.set` / `.rotate` from agent code — admin UI handles writes.
 
-Failure-mode policy (locked by tf-framework-architect):
+Default lookup failure-mode policy:
     200 + {value}     → return value
     404               → silent fallthrough to os.getenv(KEY)
     503               → silent fallthrough + LATCH for the rest of the
@@ -21,6 +21,9 @@ Failure-mode policy (locked by tf-framework-architect):
                         fallthrough to os.getenv(KEY)
     timeout (2s)      → same as network error
     never raise
+
+With scope='factory' or scope='global', only that managed scope is read.
+LookupError signals an unavailable value; neither env nor default is used.
 
 Usage:
     api_key = tf.secrets('ANTHROPIC_API_KEY')
@@ -50,12 +53,43 @@ def _base_url() -> str:
     return INTERNAL_SERVICE_URL
 
 
-def secrets(key_name: str, default=None):
-    """Look up a secret by name; fall back to env var; finally `default`.
+def _exact_secret(key_name: str, scope: str):
+    if scope not in ('factory', 'global'):
+        raise ValueError("scope must be 'factory' or 'global'")
+    if not key_name:
+        raise ValueError("An exact-scope lookup requires a secret name")
 
-    See module docstring for the failure-mode policy.
+    from .internal_client import headers as agent_headers
+
+    url = f'{_base_url()}/secrets/{quote(key_name, safe="")}'
+    message = f"Could not read secret {key_name!r} from the {scope} scope"
+    try:
+        resp = requests.get(url, headers=agent_headers(), params={'scope': scope}, timeout=_TIMEOUT_SECONDS)
+        if resp.status_code != 200:
+            raise LookupError(f"{message} (HTTP {resp.status_code})")
+        payload = resp.json()
+    except (requests.exceptions.RequestException, ValueError):
+        raise LookupError(message) from None
+
+    # Older orchestrators ignore the query parameter and return only a value.
+    if not isinstance(payload, dict) or payload.get('scope') != scope:
+        raise LookupError(f"{message}: the server did not confirm the scope")
+    value = payload.get('value')
+    if not isinstance(value, str) or not value:
+        raise LookupError(message)
+    return value
+
+
+def secrets(key_name: str, default=None, *, scope: str | None = None):
+    """Look up a secret by name; fall back to env var and `default` by default.
+
+    Set `scope` to 'factory' or 'global' for a managed secret from only that
+    scope. Exact-scope lookups raise LookupError on failure and never fall back.
     """
     global _feature_disabled
+
+    if scope is not None:
+        return _exact_secret(key_name, scope)
 
     if not key_name:
         return default
