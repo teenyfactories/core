@@ -82,7 +82,7 @@ on_item_click:           # TOP-LEVEL on the component — a SIBLING of `config:`
 
 Set `config.row_format` to a JSONata `$:` expression over `{ row, url }`. Set `config.columns[].cell_format` to a JSONata expression over `{ row, value, url }`, where `value` is the cell value after lookup or `columns[].value`, before display formatting.
 
-Both expressions return an object with `background_color` and/or `text_color` (CSS colours or theme colour variables), or `null` for no override. A valid cell format takes precedence over the entire row format for that cell. Null, missing, or unsupported formats fall through from cell to row to the default styling. Tag chips keep their own colours. Clickable formatted rows use a hover outline so the underlying colours stay visible; unformatted rows keep the default hover shading.
+Both expressions return an object with `background_color` and/or `text_color` (CSS colours or theme colour variables), or `null` for no override. A valid cell format takes precedence over the entire row format for that cell. Null, missing, or unsupported formats fall through from cell to row to the default styling. Tag chips keep their own colours. On hover, a clickable formatted row blends each cell's background with 40% of the theme's secondary background. Unformatted rows keep the default hover shading.
 
 Set `config.format_url_param` to expose one decoded query parameter as `url.<name>` to both formatting expressions. The value is `null` if the named parameter is absent. Changes from clicks, deep links and browser Back/Forward use the same URL state as `key_from_url`. Omit `format_url_param` for data-only formatting; `url` is then empty.
 
