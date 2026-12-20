@@ -36,7 +36,7 @@ subscribes to.
 
 ### Subscribe to a state on a collection (the only primitive)
 
-Use `tf.factory(name).on_state(...)` to claim work from one named source factory. Existing `.delay()`, `.priority()` and `.claim_duration()` modifiers still apply. The handler receives the source `factory_name`; transition or remove the row through that named scope. Unqualified `tf.collection(...)` calls inside the handler still target the running agent's factory.
+Use `tf.factory(name).on_state(...)` to claim work from one named source. Use the same named scope for source writes. Unqualified calls use the running factory’s local or shared configuration.
 
 ```python
 @tf.factory('billing').on_state('invoice', 'review_requested').do
@@ -46,7 +46,7 @@ def review_invoice(item):
     )
 ```
 
-This is the existing claim-and-process contract, not a broadcast or passive feed. Local and remote handlers targeting the same source queue compete for its claims. Keep one logical handler owner per `(factory, collection, state)`. `all` subscriptions are unsupported. Named-source wakes use direct PostgreSQL notifications or the authenticated orchestrator relay; safety polling remains authoritative on wake failures. Claims, retry tracking and exclusions retain source identity.
+The handler receives the source `factory_name`. For shared collections use `tf.on_state` and `tf.collection` directly. The names `shared` and `all` are reserved.
 
 ```python
 @tf.on_state('documents', 'loaded').do
@@ -56,51 +56,24 @@ def handle_loaded(item):
     tf.collection('documents').set(item['key'], state='chunked')
 ```
 
-**Two subscription shapes — that's the whole API.**
+**Two independent jobs in one agent:**
 
 ```python
 # Default — process every row in (collection, state).
-@tf.on_state('orders', 'submitted').do
+@tf.on_state('orders', 'submitted').claim_id('process').do
 def handle(item):
     process(item)
     tf.collection('orders').set(item['key'], state='approved', data=item['data'])
 
 # Delayed — defer dispatch until N seconds after the row entered the state (its state_changed_at).
-@tf.on_state('orders', 'submitted').delay(seconds=30).do
+@tf.on_state('orders', 'submitted').claim_id('escalate').delay(seconds=30).do
 def escalate_if_still_submitted(item):
     notify_ops(item)
 ```
 
-**Contract — the pipeline-FIFO + handler-must-transition + 5-strike-park rule:**
+**One attempt per job per current state visit.** The database commits a permanent receipt before invoking a handler. Replicas of the same job compete. Different agents and subscribing factories get independent attempts. A job can leave the row unchanged. If another job moves or deletes the row before pickup, a slower job may miss that visit. There is no historical delivery.
 
-Subscribing to `(collection, state)` means *"process every row currently in that state, oldest first (FIFO, ordered `state_changed_at ASC, key ASC`)."* The state itself is the queue — there is no cursor. **Your handler MUST move the trigger row out of its input state on success** — transition via `tf.collection(...).set(key, state='next', data=...)` or delete via `.remove(key)`. A row left in its input state (handler returned without transitioning, or an aggregator that only reads and writes elsewhere) is NOT consumed: it re-fires every poll and parks after 5 attempts. If a handler's job is to aggregate/read many rows rather than advance one, it belongs on a schedule (`tf.on_schedule`), not an `on_state` subscription.
-
-**One handler per `(collection, state)` — subscriptions are UNIQUE across the whole factory.** Exactly one `.do` handler may subscribe any given `(collection, state)`. Do NOT wire two handlers (in the same agent OR in two different agents) to the same state:
-
-- *Same process (one agent, two `.do`s):* strike/retry accounting is per-row, not per-handler, so both handlers duplicate-execute the succeeding one — core logs a `[WARN]` at registration.
-- *Different agents/processes:* each dispatch is wrapped in a claim (`try_claim`/`release_claim`, see the claims layer), and **only ONE worker can claim each row**. Which agent's handler wins is non-deterministic; the loser silently skips. There is no cross-process warning — each process only sees its own subscriptions — so this stays invisible until rows go missing.
-
-To have several things happen when a row reaches a state, **fan the work out to DISTINCT next-states**: one handler advances `Order: Paid` → writes `Order: Invoiced` AND `Order: Shipped` (or a fan-out collection), and a separate handler subscribes each of those. Never model "two workers on one queue" by double-subscribing one state. `check_all` reports any `(collection, state)` subscribed by 2+ agents as an ERROR; `check_python` flags a single agent that subscribes one state twice.
-
-A row that stays in the state — whether the handler **raised** OR **returned cleanly without transitioning** (both are counted identically) — is re-dispatched on the next poll. After **5 such non-departures** the row is **parked**: skipped silently until the process restarts, with one `[ERROR]` log:
-
-```
-Giving up after 5 attempts; row parked in {collection}.{state} key=...: <reason>
-```
-
-Each failed attempt also logs `Handler {collection}.{state} failed on key=... attempt n/5: <err>`. And on the **first re-sighting of a clean no-op** — a handler that ran, returned without error, and left the row exactly where it was (same state AND same `state_changed_at`) — core emits an immediate `[WARN]`, so a stuck handler surfaces on the very next poll instead of only at the 5-strike park:
-
-```
-Handler {collection}.{state} returned without advancing key=... (state and state_changed_at unchanged) — it will re-fire and park after 5 attempts...
-```
-
-(No such warning for a handler that **raised** — that already logs an `[ERROR]` — or for a **claim-skip**, where the handler never ran.)
-
-Strike accounting is **in-memory and per-row**, keyed by factory, collection, key, state and state-entry timestamp:
-
-- A **process restart** wipes the strike map → the row is re-attempted. This is intentional: a restart implies a fix was shipped.
-- A **genuine re-queue** — a state transition, or an explicit same-state re-stamp that bumps `state_changed_at` (the value both the poll and the strike map key on) — is a new strike key → the count resets to fresh work. A data-only write that leaves `state_changed_at` unchanged does NOT reset it: the row keeps its strike key and still parks.
-- Insertion-order-capped at 2048 simultaneously-failing rows; healthy operation keeps it near-empty.
+Explicitly setting a state, even the current state, starts a new visit for all jobs. Omit `state=` for data-only updates. An unconditional same-state write inside its own handler can loop. A crash or exception consumes the attempt. Check external effects before rearming. Restarting agents preserves receipts. Changing a job identifier makes it a new job.
 
 No per-row "safety re-fire" for idempotent aggregators — use `tf.on_schedule` instead of relying on re-dispatch.
 
@@ -108,10 +81,10 @@ No per-row "safety re-fire" for idempotent aggregators — use `tf.on_schedule` 
 |---|---|
 | `.do(handler)` | Register the handler. Required. |
 | `.delay(seconds=N, minutes=N, hours=N)` | Defer dispatch until `state_changed_at + delta <= NOW()`. Strict cancellation — if the row leaves the watched state before the delay elapses, the handler is skipped. Re-arm — on transition out + back in, `state_changed_at` bumps and the delay restarts. Time units are additive within a single call: `.delay(seconds=30, minutes=2)` → 2m30s. |
-| `.claim_duration(seconds=N, minutes=N, hours=N)` | How long this subscription's claim on a row stays valid if the worker dies mid-handler (default 1 hour). If the claim expires, another worker can pick the row up. Time units are additive within a single call. |
+| `.claim_id(slug)` | Required on every sibling job when one agent handles the same source, collection and state more than once. Use a stable unique lowercase slug starting with a letter, then letters, digits, underscores or hyphens (63 characters maximum). Omit for a single job. |
 | `.priority(n)` | Order this handler against OTHER state handlers AND due scheduled jobs competing in the same poll — `nice` semantics: **LOWER `n` runs sooner**, default `0`. Negative jumps ahead of the default pack (`.priority(-1)`), positive drops behind it (`.priority(5)` for background sweeps). Scheduled jobs carry the same `.priority()` and compete in the same order; MCP requests (`_mcp_*`) are a higher tier and always run first. Does NOT reorder rows *within* a handler (still oldest-first). See *Pickup order* below. |
 
-**Ordering within a state.** Rows in a `(collection, state)` are served oldest-first (FIFO) — the ordering key is `state_changed_at ASC, key ASC`, no cursor, no re-fire tracking in SQL (the strike map handles that in memory). A `.delay(...)` handler adds a floor `state_changed_at + delay <= NOW()`; the row is eligible only once the delay elapses (strict cancellation/re-arm per the table row above). Granularity = your `run_pending()` cadence.
+**Ordering within a state.** Eligible visits are ordered by `state_changed_at`, then key, then job ID. Each job has its own delay and priority.
 
 **Pickup order — preemptive, priority-tiered.** Dispatch is a fully **preemptive** loop: each pass runs ONE unit of work then rechecks from the top, so a newly-ready higher-priority unit jumps the queue mid-drain (a big low-priority drain no longer starves higher-priority rows that arrive during it). Two tiers, highest first:
 
@@ -122,11 +95,11 @@ Dispatch stays **cooperative on one thread**: `.priority()` decides which unit *
 
 **Poll-based dispatch, NOTIFY-gated.** Dispatch is **always** poll-based — NOTIFY (see *NOTIFY channels* below) never delivers or routes work, only wakes the poll. Each `run_pending()` tick drains the NOTIFY buffer and runs a poll pass only when:
 
-- an own-factory NOTIFY was drained this tick (payload's `factory_name` matches), **OR**
+- a wake arrived for a local, shared or named source, **OR**
 - 10 s (`_SAFETY_POLL_INTERVAL_SEC`) elapsed since the last poll (a hard floor — never more often absent a NOTIFY), **OR**
 - it is the first tick.
 
-Otherwise `run_pending()` issues **zero queries**. Cross-factory NOTIFYs on the shared channel are drained (so the buffer can't grow) but do not trigger a poll. There is no per-state channel, no client-side channel hashing, no dedupe LRU, no "safety poll caught N rows" warning — none of that exists.
+Otherwise only due scheduled jobs run.
 
 Observed dispatch latency is your own `tf.sleep(N)` loop cadence in the main loop (see *Main Loop* below), not a core concern; there is no per-second DB hammering.
 
@@ -184,7 +157,7 @@ Both channels share the same payload shape. Factory authors never deal with chan
 
 **Naming hygiene**: factory and collection names are validated `^[a-z][a-z0-9_-]{0,29}$` at create time (URL/dataRef/log-line/chat-tool sanity). **At runtime, tf also validates every collection AND state identifier** — the args to `tf.collection(name)` / `tf.on_state(collection, state)` and every `state=` / `.state(...)` value — against `^[a-z0-9_]+$` (≤40 chars), raising `ValueError` on the first offending call (note: a **hyphen** passes the create-time check but fails here, as do capitals and spaces). factory.yml carries the Title-Case `"Collection: State"` **display label**; agent code and UI bindings use the lowercase **runtime slug** (`"Email: Sent"` → `tf.on_state('email', 'sent')`, `tf.collection('email')`, `state='sent'`). Mapping rule + worked example: see factory-yaml. `check_python` flags Title-Case/spaced string literals in these positions before deploy.
 
-There is no message-bus primitive — pure aggregation/summarisation is a scheduled recompute (`tf.on_schedule`) overwriting a fixed-key stats row, never re-dispatch on an unchanged row. **One handler per `(collection, state)`** — a second registration emits a `[WARN]` (strike accounting is per-row, so two handlers would silently duplicate-execute the succeeding one).
+Use `tf.on_schedule` when a summary needs periodic recomputation.
 
 ## Scheduling
 
@@ -210,7 +183,7 @@ while True:
     tf.sleep(1)
 ```
 
-`tf.run_pending()` takes no arguments. Each tick it: flushes any subscriptions registered since the last tick, drains the NOTIFY buffer, and runs ONE unified preemptive dispatch pass (MCP requests → scheduled jobs ⨝ state by `.priority()`; see *Pickup order* above). The DB side of that pass runs **only if due** (own-factory NOTIFY drained, OR 10 s elapsed since the last poll, OR first tick) — otherwise the pass touches no DB and just drains due scheduled jobs (zero queries when idle). The first call also bootstraps the lifecycle (opens the connection, `LISTEN tf_data_changed`, installs SIGTERM/SIGINT handlers, publishes the MCP catalog, forces a first poll).
+`tf.run_pending()` takes no arguments. Each tick it: flushes any subscriptions registered since the last tick, drains the NOTIFY buffer, and runs ONE unified preemptive dispatch pass (MCP requests → scheduled jobs ⨝ state by `.priority()`; see *Pickup order* above). The DB side of that pass runs **only if due** (subscribed-source NOTIFY drained, OR 10 s elapsed since the last poll, OR first tick) — otherwise the pass touches no DB and just drains due scheduled jobs (zero queries when idle). The first call also bootstraps the lifecycle (opens the connection, `LISTEN tf_data_changed`, installs SIGTERM/SIGINT handlers, publishes the MCP catalog, forces a first poll).
 
 `tf.sleep(N)` is the documented sleep primitive — externally a blocking N-second sleep, internally polling a shutdown flag at 1 s granularity so SIGTERM/SIGINT preempts it. NOTIFYs that arrive while sleeping buffer on the connection and are observed on the next tick. Your `tf.sleep(N)` cadence is the floor on dispatch latency.
 
@@ -272,15 +245,15 @@ tf.collection('chunks').set('known_key', data=value)         # returns 'known_ke
 
 No booleans. If the write fails, it raises.
 
-### 4. Strike / park: a non-departing row is retried 5 times, then parked
+### 4. Failed attempts retain their claims
 
-Same rule as in *Pub/Sub Model* above (raised or silently-non-transitioning are counted identically as one strike; 5 strikes parks the row; restart or a genuine rewrite resets the count) — this is the error-handling consequence of that FIFO-queue contract, not a separate mechanism.
+Failures are logged. Record an explicit business error state if a person needs to resolve the issue. A retry policy is outside this contract.
 
 **Slow/hung handlers stall EVERYTHING.** Dispatch is cooperative on one thread: priority picks the next unit but never preempts a handler already running (see *Pickup order* above). So a handler that hangs — or does slow blocking network/file I/O — holds the thread and stalls ALL other work (other state rows, MCP requests, scheduled jobs) until it returns; `tf.sleep`'s shutdown-polling does NOT interrupt blocking work inside a handler. Handlers that do I/O **must set their own timeouts** — core imposes none. (Separately: a handler that keeps returning *without transitioning* its row re-fires and parks after 5 attempts — that's the strike system, not blocking.)
 
 ### 5. Handlers should log and re-raise on unexpected errors
 
-Inside an `on_state` handler, if you catch an exception to add context, log it and re-raise (the raise still counts as a strike — see item 4):
+Log useful context and re-raise unexpected errors:
 
 ```python
 @tf.on_state('documents', 'loaded').do
@@ -289,11 +262,11 @@ def handle_loaded(item):
         process(item)
         tf.collection('documents').set(item['key'], state='processed')  # consume the row
     except FileNotFoundError:
-        # Known/expected condition — transition out so it doesn't strike
+        # Known condition: record the business outcome.
         tf.collection('documents').set(item['key'], state='missing_file')
     except Exception as e:
         tf.log_error(f"Unexpected failure on {item['key']}: {e}")
-        raise      # let run_pending's per-handler catch record it; this is one strike
+        raise
 ```
 
 ### 6. No "first call auto-connects" guards in hot paths
@@ -475,5 +448,5 @@ while True:
 
 ## Key Patterns
 
-- `tf.on_state(collection, state).do(handler)` (optionally `.delay(seconds=N)`) is the only pub/sub primitive; handlers MUST transition or `.remove()` the row, per the FIFO contract above. Don't bypass the `tf` surface for writes — see tf-data for filter/vector-search detail.
+- `tf.on_state(collection, state).do(handler)` is the state subscription primitive. A transition is optional. See tf-data for write semantics.
 - Each agent runs as a separate container instance scheduled by the orchestrator's deployment backend. The agent script is made available inside the container at `/app/script.py` (the exact mechanism — bind mount, ConfigMap, baked layer — is backend-specific and not something agent code should depend on).

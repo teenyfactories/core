@@ -2,9 +2,11 @@
 
 Every row carries a `state`, a `user_id`, and audit timestamps. The state drives pub/sub — downstream workers subscribe to state transitions via `tf.on_state(collection, state)`.
 
+An explicit `state=` starts a new visit even when the state is unchanged. Omit it on data-only updates to avoid rearming jobs. `tf.collection(name)` and `tf.on_state(name, ...)` use the same `collections.<name>.shared` flag from `/app/factory.yml`. Access shared records through those unqualified calls. `tf.factory('shared')` is reserved.
+
 ## Named factory scope
 
-`tf.collection(name)` targets the running agent's factory. `tf.factory(factory_name).collection(name)` uses the same CRUD, query and vector operations against one named owner in the configured installation:
+`tf.collection(name)` follows the running factory's collection configuration. `tf.factory(factory_name).collection(name)` uses the same CRUD, query and vector operations against one named owner in the configured installation:
 
 ```python
 people = tf.factory('relationships').collection('person')

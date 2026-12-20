@@ -90,9 +90,7 @@ def test_named_cross_factory_crud_vectors_and_claimed_handoff(monkeypatch):
     monkeypatch.setattr(base, 'FACTORY_NAME', 'canary')
     monkeypatch.setattr(base, '_handlers', {})
     monkeypatch.setattr(base, '_pending_registrations', [])
-    monkeypatch.setattr(base, '_strikes', {})
-    monkeypatch.setattr(base, '_ran_keys', set())
-    monkeypatch.setattr(base, '_park_reason', {})
+    monkeypatch.setattr(config, 'AGENT_SLUG', 'scope_probe')
     monkeypatch.setattr(base, '_provider_instance', None)
     monkeypatch.setattr(notifications, 'get_notifications', lambda: Mock())
     local = tf.collection('scope_probe')
@@ -128,8 +126,8 @@ def test_named_cross_factory_crud_vectors_and_claimed_handoff(monkeypatch):
         assert owner.get(key)['state'] == 'done'
         assert local.get(key)['state'] == other.get(key)['state'] == 'ready'
         with db.transaction('canary_a') as cur:
-            cur.execute("SELECT count(*) FROM factory_job_claims WHERE claim_data->>'key'=%s", (key,))
-            assert cur.fetchone()[0] == 0
+            cur.execute("SELECT count(*) FROM factory_job_claims WHERE key=%s", (key,))
+            assert cur.fetchone()[0] == 1
         assert owner.set_vectors(key, []) == 0
     finally:
         for rows in [local, owner, other]:

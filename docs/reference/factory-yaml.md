@@ -21,6 +21,18 @@ For the `default_ui` block, see the Composable UI reference (`read_reference_ui`
 
 ## Top-level schema
 
+### Shared collections
+
+```yaml
+collections:
+  customers:
+    shared: true
+```
+
+Use runtime collection slugs. Omit the flag or set it to `false` for local storage. `true` selects only the installation-wide `shared` namespace for ordinary agent, dashboard and MCP access. `shared` is reserved; never create a factory with that name. System collections stay local. Restart agents after changing a flag. The change moves no records. Other factories opting into the same collection can change its records. Factory deletion and local archive operations do not own shared data.
+
+If local records remain hidden, use **Ask Foreman to resolve** in the editor. Inspect each side, check duplicates and links, and review the destination key and exact reference changes. A move requires a separate typed confirmation. Existing destination keys block moves. A move can trigger jobs on the newly inserted shared record.
+
 The folder name under `factories/` IS the factory's identity. It's the value of
 `FACTORY_NAME` in every agent container, the `factory_name` column in every
 `factory_data` / `factory_logs` row, the NOTIFY channel prefix, and the URL segment

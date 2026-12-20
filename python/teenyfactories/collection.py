@@ -8,6 +8,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Union
 
 from . import config
+from .factory import collection_source
 from .datastore import get_datastore
 from .logging import log_error
 from .query import CollectionQuery
@@ -35,7 +36,7 @@ class Collection:
     def __init__(self, name: str, factory_name=None):
         _validate_collection(name)
         self._name = name
-        self._factory_name = factory_name
+        self._factory_name = collection_source(name, factory_name)
 
     def _store(self):
         return get_datastore() if self._factory_name is None else get_datastore(self._factory_name)

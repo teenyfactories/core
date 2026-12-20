@@ -3,8 +3,8 @@ TeenyFactories — Python framework for distributed agent systems backed by Post
 
 All factory data lives in the `factory_data` table; every row carries a
 `state` column. A subscribed `(collection, state)` IS a FIFO queue: agents
-react to rows in a state via `tf.on_state`, and the handler consumes a row
-by transitioning its state or deleting it. There is no message bus —
+react via `tf.on_state`. Each job claims a current state visit once.
+Handlers may leave the row in place. There is no message bus —
 chain stages by writing the next state.
 
 Usage:

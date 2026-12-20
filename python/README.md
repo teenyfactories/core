@@ -41,7 +41,11 @@ Anything not in this list is not part of the supported surface — don't reach i
 
 ## Named factory access
 
-`tf.factory('relationships').collection('person')` scopes the existing collection operations to one owner. `tf.factory('billing').on_state('invoice', 'issued').do(handler)` claims work from billing. Handlers receive the source factory identity; unqualified calls remain local, so advance source records through `tf.factory(item['factory_name'])`. Scope selection does not change the agent's identity, secrets or settings.
+`tf.factory('relationships').collection('person')` selects a named owner. `tf.factory('billing').on_state('invoice', 'issued').do(handler)` claims work from billing. Use that same named scope for subsequent writes. Scope selection leaves the agent's identity, secrets and settings unchanged.
+
+Unqualified collections and subscriptions use the local namespace unless `collections.<name>.shared` is true in the agent’s read-only `/app/factory.yml`. Restart agents after flag changes. `shared` is reserved.
+
+Each state job gets one attempt per current state visit. Sibling jobs within one agent on the same collection and state each require a distinct `.claim_id('slug')` before `.do(...)`. Failure or restart retains the claim. Explicit state writes rearm all jobs; data-only edits preserve the visit. A job can miss a state if another job moves the record first.
 
 Named-factory agent data access is initially open within the configured installation, subject to existing database restrictions. This is not an isolation boundary between agents. `all` is unsupported and rejected. Schema governance, passive subscriptions and cross-installation access are not supplied by this API.
 

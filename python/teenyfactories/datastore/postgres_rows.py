@@ -33,9 +33,10 @@ class PostgresRows:
                    VALUES (%s, %s, %s, 'system', %s::jsonb, %s)
                    ON CONFLICT (factory_name, collection, key) DO UPDATE SET
                      value = CASE WHEN %s::boolean THEN EXCLUDED.value ELSE factory_data.value END,
+                     state_changed_at = CASE WHEN %s::boolean THEN clock_timestamp() ELSE factory_data.state_changed_at END,
                      state = CASE WHEN %s::boolean THEN EXCLUDED.state ELSE factory_data.state END""",
                 (self.factory_name, collection, key, json.dumps(data if data is not None else {}),
-                 state or 'new', data is not None, state is not None),
+                  state or 'new', data is not None, state is not None, state is not None),
             )
         return key
 

@@ -24,7 +24,7 @@ Sortable/paginated rows → `ui-table` · grid of editable cells addressed by (r
 
 **ui-text_input** — single-line text/email/password/number, short fields only. Field paths resolve against current scope — nested contexts may need a full dot-path.
 
-**ui-select** — single-select dropdown, static `options:` only; `on_change` is a bare dispatcher, pair with `data_field`. Finite mutually-exclusive choice, no `options_from` — for dynamic/multi use `ui-multi_select`.
+**ui-select** — single-select form field with static `options:` or live `data.collection` records. Use `config.label_field` to display a label while storing the record key.
 
 **ui-multi_select** — checkbox combo on an array field, static or dynamic (`options_from: states|agents`). Multi-item selection/tagging.
 

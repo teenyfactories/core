@@ -8,7 +8,7 @@ Writing a state handler / choosing a primitive / debugging a stuck row → `tf-c
 
 ## Chunks
 
-**tf-common** — the runtime core: `tf.on_state(collection, state).do(handler)` pub/sub, the poll/NOTIFY dispatch loop, the 5-strike-then-park failure policy, logging, `tf.breakpoint()` stepped debugging, collection/state naming validation, the main-loop and shutdown shape, the full public `tf` API surface, the agent `.py` docstring convention. Start here for anything about how an agent reacts to state changes, or why a row isn't being processed.
+**tf-common** — state subscriptions, independent jobs, permanent claims, explicit rearming, polling, logging, debugging, naming, main loop, shutdown, public API and agent docstrings.
 
 **tf-data** — the `factory_data` API: `.set()`/`.add()` writes (Python `data=` REPLACES the value, unlike the REST `PUT`'s shallow merge — this is the single most load-bearing warning in the library), the lazy query builder (`.state()`, `.where()` predicate DSL, `.get_all()`/`.count()`/`.first()`), `.remove()`, `.vector_search()`, `tf.embed()`-backed writes, and the orchestrator's parallel REST surface (what the composable UI's `data:` bindings call). Reach for this whenever code reads or writes rows.
 

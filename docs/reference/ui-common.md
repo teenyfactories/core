@@ -594,7 +594,7 @@ When a button needs a brand-new row each click (e.g. fire-and-forget message), s
   on_click: { action: save_data_item, collection: Plan, key: $uuid, state: requested }
 ```
 
-Canonical UI-triggered-agent pattern: each click writes a fresh row in the agent's input collection at the input state, and the agent subscribes with `@tf.on_state('Plan', 'requested').do` / `def handler(row): ...` (MUST transition or `.remove()` the row). There is ONE model: write a row into a domain collection at a state a consumer subscribes to. `_`-prefixed collections are reserved — never write to one. The agent's input collection/state is part of the contract; name them in factory.yml so UI and agent agree.
+Each click can write a fresh record at an agent’s input state. For example, `tf.on_state('plan', 'requested')` handles a visit once per job. An explicit state write rearms jobs. Declare the input collection and state in factory.yml so UI and agent agree. Underscore-prefixed collections are reserved.
 
 ### `then_close: true` — close-after-action (universal)
 

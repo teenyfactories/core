@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 import teenyfactories as tf
-from teenyfactories import config, db, claims
+from teenyfactories import config, db
 from teenyfactories.datastore import get_datastore
 from teenyfactories.datastore.postgres import PostgresDatastore
 from teenyfactories.message_queue import base
@@ -117,55 +117,40 @@ def test_failed_named_transaction_rolls_back_without_changing_local_scope(monkey
 def test_subscription_registration_and_claims_keep_source(monkeypatch):
     monkeypatch.setattr(base, '_pending_registrations', [])
     monkeypatch.setattr(base, '_handlers', {})
-    monkeypatch.setattr(base, '_strikes', {})
-    monkeypatch.setattr(base, '_ran_keys', set())
-    monkeypatch.setattr(base, '_park_reason', {})
     monkeypatch.setattr(base, 'FACTORY_NAME', 'caller')
     notifications = Mock()
     monkeypatch.setattr(importlib.import_module('teenyfactories.notifications'), 'get_notifications', lambda: notifications)
-    acquired, released = Mock(return_value=True), Mock()
-    monkeypatch.setattr(claims, 'try_claim', acquired)
-    monkeypatch.setattr(claims, 'release_claim', released)
     monkeypatch.setattr(importlib.import_module('teenyfactories.breakpoint'), '_auto_halt', lambda *a: None)
     handler = Mock()
-    tf.factory('owner').on_state('person', 'new').delay(seconds=2).priority(-1).claim_duration(minutes=5).do(handler)
+    tf.factory('owner').on_state('person', 'new').delay(seconds=2).priority(-1).claim_id('review').do(handler)
     tf.on_state('person', 'new').do(lambda item: None)
     base._flush_registrations()
     assert set(base._handlers) == {('owner', 'person', 'new'), ('caller', 'person', 'new')}
     notifications.update_subscriptions.assert_called_once_with(list(base._handlers))
     row = {'factory_name': 'owner', 'collection': 'person', 'key': 'same',
            'state': 'new', 'state_changed_at': datetime.now(timezone.utc)}
-    base._dispatch(base._handlers[('owner', 'person', 'new')], row)
+    base._dispatch({**row, '_claim_id': 'review'})
     handler.assert_called_once_with(row)
-    assert acquired.call_args.kwargs == {'factory_name': 'owner'}
-    assert acquired.call_args.args[-1] == 300
-    assert released.call_args.kwargs == {'factory_name': 'owner'}
-    for other in [{**row, 'factory_name': 'caller'}, {**row, 'collection': 'organisation'}]:
-        assert base._strike_key(row) != base._strike_key(other)
-    assert claims.hash_claim_key('person', 'same', 'new', row['state_changed_at'], 'owner') != \
-        claims.hash_claim_key('person', 'same', 'new', row['state_changed_at'], 'caller')
+    assert ('owner', 'person', 'new', 1, -1, 2, 'review') in base._subscription_rows()
 
 
-def test_poll_compares_named_heads_and_preserves_qualified_exclusions(monkeypatch):
+def test_poll_claims_only_the_winning_source(monkeypatch):
     timestamp = datetime.now(timezone.utc)
-    make_row = lambda name, priority: {'factory_name': name, 'key': 'same', '_tier': 1,
-                                    '_priority': priority, 'state_changed_at': timestamp}
     stores = {'one': Mock(), 'two': Mock()}
-    stores['one']._peek_local.return_value = make_row('one', 5)
-    stores['two']._peek_local.return_value = make_row('two', -1)
+    stores['one']._next_local.return_value = (1, 5, timestamp, 'same', 'one')
+    stores['two']._next_local.side_effect = [(1, -1, timestamp, 'same', 'two'), {'factory_name': 'two'}]
     monkeypatch.setattr(importlib.import_module('teenyfactories.datastore'), 'get_datastore', stores.__getitem__)
-    excluded = [('one', 'person', 'same', 'new', timestamp)]
-    result = PostgresDatastore().peek_next([
-        ('one', 'person', 'new', 1, 5, 0), ('two', 'person', 'new', 1, -1, 0)
-    ], 10, excluded)
+    result = PostgresDatastore().claim_next([
+        ('one', 'person', 'new', 1, 5, 0, ''), ('two', 'person', 'new', 1, -1, 0, '')
+    ], 10)
     assert result['factory_name'] == 'two'
-    assert stores['one']._peek_local.call_args.args[-1] == [excluded[0][1:]]
-    assert stores['two']._peek_local.call_args.args[-1] == []
+    assert stores['one']._next_local.call_count == 1
+    assert stores['two']._next_local.call_count == 2
 
 
-def test_named_claim_sql_uses_source_hash_and_scope(monkeypatch):
+def test_named_claim_sql_uses_source_and_subscriber(monkeypatch):
     cursor = Mock()
-    cursor.fetchone.return_value = ('claimed',)
+    cursor.fetchone.return_value = None
     sources = []
     @contextmanager
     def transaction(source=None):
@@ -173,26 +158,12 @@ def test_named_claim_sql_uses_source_hash_and_scope(monkeypatch):
         yield cursor
     monkeypatch.setattr(db, 'transaction', transaction)
     store = get_datastore('owner')
-    timestamp = datetime.now(timezone.utc)
-    assert store.try_claim('person', 'same', 'new', timestamp, 60)
-    params = cursor.execute.call_args.args[1]
-    assert params[0] == params[5] == 'owner'
-    assert params[6] == claims.hash_claim_key('person', 'same', 'new', timestamp, 'owner')
-    store.release_claim('person', 'same', 'new', timestamp)
-    assert cursor.execute.call_args.args[1][0] == 'owner'
-    assert sources == ['owner', 'owner']
-
-
-def test_janitor_reaps_only_local_and_subscribed_sources(monkeypatch):
-    stores = {'caller': Mock(), 'owner': Mock()}
-    for store in stores.values():
-        store.reap_claims.return_value = []
+    monkeypatch.setattr(config, 'AGENT_SLUG', 'job')
     monkeypatch.setattr(config, 'FACTORY_NAME', 'caller')
-    monkeypatch.setattr(claims, '_last_janitor_tick', 0)
-    monkeypatch.setattr(claims.time, 'monotonic', lambda: 100)
-    monkeypatch.setattr(claims, 'get_datastore', lambda name=None: stores[name or 'caller'])
-    claims.janitor_sweep_if_due({'caller', 'owner'})
-    assert all(store.reap_claims.call_count == 1 for store in stores.values())
+    assert store.claim_next([('owner', 'person', 'new', 1, 0, 0, '')], 10) is None
+    params = cursor.execute.call_args.args[1]
+    assert params[6:9] == ['caller', 'job', 'owner']
+    assert sources == ['owner']
 
 
 def test_direct_wakes_include_named_sources(monkeypatch):
