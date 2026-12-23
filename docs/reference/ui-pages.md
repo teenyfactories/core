@@ -13,6 +13,7 @@ children:
   - component: page
     id: overview
     title: Overview
+    config: { icon: chart-line }
     children:
       - component: metrics
         data: { collection: totals }
@@ -28,10 +29,11 @@ children:
 **Nesting contract:** every child is a `page` node. `id`/`title` label it in the sidebar; its own `children:` are the content shown when it is selected. There is no pairing and no count invariant.
 
 ## Config keys
-No config. Each page is one child node:
+Each `page` child accepts:
 
 - `id` (required, unique) — the `?page=` value.
 - `title` (optional sidebar label, defaults to `id`).
+- `config.icon` (optional) — Font Awesome Free solid name without `fa-`, such as `chart-line`. The sidebar uses `file-lines` for missing or unknown names. The page title remains the accessible label when collapsed.
 - `children` — that page's content: one normal Composable UI component tree.
 
 `pages` must be the complete `default_ui.layout` root. Nested use is rejected with a path-specific validation error.
